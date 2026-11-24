@@ -11,15 +11,15 @@
           href: https://calendar.proton.me
 
 - Developer:
-    - Hogtagon:
-        - abbr: HG
-          href: https://github.com/gennarocc/hogtagon
     - Homelab:
         - abbr: HL
           href: https://github.com/gennarocc/homelab
-    - AlphaBeta:
-        - abbr: AB
-          href: https://github.com/vcevce/bitwig-projects-vce
+    - System Utils:
+        - abbr: SU
+          href: https://github.com/gennarocc/system-utils
+    - Alpha2Onslaught:
+        - abbr: AO
+          href: https://cubecobra.com/cube/list/alpha2onslaught
 
 - Store Fronts:
     - Discogs:

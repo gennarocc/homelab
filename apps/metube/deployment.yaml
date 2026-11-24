@@ -34,7 +34,7 @@ spec:
       volumes:
         - name: downloads
           hostPath:
-            path: /hdd/media/music/.tmp/youtube
+            path: /hdd/.torrents/youtube
             type: Directory
         - name: hdd-data
           hostPath:
