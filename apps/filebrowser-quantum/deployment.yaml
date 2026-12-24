@@ -40,8 +40,8 @@ data:
           adminUsername: admin
           minLength: 12
           signup: false
-          # Publicly exposed: require an authenticator-app code for every password user
-          enforcedOtp: true
+          # 2FA optional per user (Cloudflare Access is the outer gate)
+          enforcedOtp: false
     frontend:
       name: "Dungeonware Files"
     http:
@@ -72,7 +72,7 @@ spec:
         app: filebrowser-quantum
       annotations:
         # Bump to force a restart after config changes
-        config-version: "1"
+        config-version: "2"
     spec:
       securityContext:
         runAsUser: 1000
