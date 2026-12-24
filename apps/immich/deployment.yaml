@@ -1,0 +1,333 @@
+---
+# Immich - self-hosted photo & video management
+# Based on the official v4.0.1 docker-compose.rootless.yml
+# https://github.com/immich-app/immich/releases/tag/v4.0.1
+#
+# Storage:
+#   /hdd/pictures/immich/library   -> /data   (uploads, thumbs, encoded video)
+#   /hdd/pictures/immich/cache     -> /cache  (server cache)
+#   /hdd/pictures/immich/ml-cache  -> /cache  (ML model cache)
+#   homelab-data-pvc databases/immich-postgres -> postgres data
+#
+# Keep server + machine-learning on the SAME version tag.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-server
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: immich-server
+  template:
+    metadata:
+      labels:
+        app: immich-server
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # Service env vars like IMMICH_MACHINE_LEARNING_PORT=tcp://... clash with Immich config
+      enableServiceLinks: false
+      containers:
+        - name: immich-server
+          image: ghcr.io/immich-app/immich-server:v4.0.1
+          env:
+            - name: TZ
+              value: "America/New_York"
+            - name: DB_HOSTNAME
+              value: "immich-postgres"
+            - name: DB_USERNAME
+              value: "postgres"
+            - name: DB_DATABASE_NAME
+              value: "immich"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: immich-secret
+                  key: database-password
+            - name: REDIS_HOSTNAME
+              value: "immich-valkey"
+            - name: IMMICH_MACHINE_LEARNING_URL
+              value: "http://immich-machine-learning:3003"
+          ports:
+            - containerPort: 2283
+          volumeMounts:
+            - name: hdd-data
+              mountPath: /data
+              subPath: pictures/immich/library
+            - name: hdd-data
+              mountPath: /cache
+              subPath: pictures/immich/cache
+            - name: localtime
+              mountPath: /etc/localtime
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/server/ping
+              port: 2283
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /api/server/ping
+              port: 2283
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /api/server/ping
+              port: 2283
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "2Gi"
+              cpu: "2000m"
+      volumes:
+        - name: hdd-data
+          hostPath:
+            path: /hdd
+            type: Directory
+        - name: localtime
+          hostPath:
+            path: /etc/localtime
+            type: File
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-machine-learning
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: immich-machine-learning
+  template:
+    metadata:
+      labels:
+        app: immich-machine-learning
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      enableServiceLinks: false
+      containers:
+        - name: immich-machine-learning
+          image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+          env:
+            - name: TZ
+              value: "America/New_York"
+            # Unload models after 5 min idle to give RAM back to the Pi
+            - name: MACHINE_LEARNING_MODEL_TTL
+              value: "300"
+          ports:
+            - containerPort: 3003
+          volumeMounts:
+            - name: hdd-data
+              mountPath: /cache
+              subPath: pictures/immich/ml-cache
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: 3003
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 3003
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "2560Mi"
+              cpu: "2000m"
+      volumes:
+        - name: hdd-data
+          hostPath:
+            path: /hdd
+            type: Directory
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-postgres
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: immich-postgres
+  template:
+    metadata:
+      labels:
+        app: immich-postgres
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: postgres
+          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+          env:
+            - name: POSTGRES_USER
+              value: "postgres"
+            - name: POSTGRES_DB
+              value: "immich"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: immich-secret
+                  key: database-password
+            - name: POSTGRES_INITDB_ARGS
+              value: "--data-checksums"
+            # Data lives on the /hdd RAID, not an SSD
+            - name: DB_STORAGE_TYPE
+              value: "HDD"
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: database
+              mountPath: /var/lib/postgresql/data
+              subPath: databases/immich-postgres
+            - name: dshm
+              mountPath: /dev/shm
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "immich"]
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+      volumes:
+        - name: database
+          persistentVolumeClaim:
+            claimName: homelab-data-pvc
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-valkey
+  namespace: homelab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: immich-valkey
+  template:
+    metadata:
+      labels:
+        app: immich-valkey
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: valkey
+          image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+          ports:
+            - containerPort: 6379
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "25m"
+            limits:
+              memory: "256Mi"
+              cpu: "250m"
+      volumes:
+        # Job queue only; safe to lose on restart
+        - name: data
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich
+  namespace: homelab
+spec:
+  selector:
+    app: immich-server
+  ports:
+    - port: 2283
+      targetPort: 2283
+  type: LoadBalancer
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-machine-learning
+  namespace: homelab
+spec:
+  selector:
+    app: immich-machine-learning
+  ports:
+    - port: 3003
+      targetPort: 3003
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-postgres
+  namespace: homelab
+spec:
+  selector:
+    app: immich-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-valkey
+  namespace: homelab
+spec:
+  selector:
+    app: immich-valkey
+  ports:
+    - port: 6379
+      targetPort: 6379
+  type: ClusterIP
