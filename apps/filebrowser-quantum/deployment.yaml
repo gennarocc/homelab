@@ -1,0 +1,165 @@
+---
+# FileBrowser Quantum - web file manager
+# https://github.com/gtsteffaniak/filebrowser (v2.1.1-stable)
+#
+# Only real data folders are mounted under /srv. Hidden folders on /hdd
+# (.k3s databases, .backup, .torrents) are deliberately NOT mounted.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: filebrowser-quantum-config
+  namespace: homelab
+data:
+  config.yaml: |
+    server:
+      numImageProcessors: 1
+      cacheDir: /home/filebrowser/data/cache
+      cacheDirCleanup: true
+      cacheDirMaxSizeMB: 2048
+      database:
+        path: /home/filebrowser/data/database.sqlite
+      sources:
+        - path: /srv
+          name: hdd
+          config:
+            defaultEnabled: true
+            defaultUserScope: "/"
+            # New users can only view/download until granted more in the UI
+            defaultPermissions:
+              view: true
+              download: true
+              modify: false
+              delete: false
+              create: false
+              configured: true
+    auth:
+      tokenExpirationHours: 12
+      methods:
+        password:
+          enabled: true
+          adminUsername: admin
+          minLength: 12
+          signup: false
+          # Publicly exposed: require an authenticator-app code for every password user
+          enforcedOtp: true
+    frontend:
+      name: "Dungeonware Files"
+    http:
+      port: 8080
+      externalUrl: "https://files.dungeonware.systems"
+      # Requests arrive via cloudflared / klipper svclb from the pod network;
+      # trust their X-Forwarded-For so login rate limiting sees real client IPs
+      trustProxyHeaders: true
+      trustedProxies:
+        - 10.42.0.0/16
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filebrowser-quantum
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: filebrowser-quantum
+  template:
+    metadata:
+      labels:
+        app: filebrowser-quantum
+      annotations:
+        # Bump to force a restart after config changes
+        config-version: "1"
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      enableServiceLinks: false
+      containers:
+        - name: filebrowser
+          image: gtstef/filebrowser:2.1.1-stable
+          env:
+            - name: TZ
+              value: "America/New_York"
+            - name: FILEBROWSER_CONFIG
+              value: /config/config.yaml
+            - name: FILEBROWSER_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: filebrowser-quantum-secret
+                  key: admin-password
+            - name: FILEBROWSER_TOTP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: filebrowser-quantum-secret
+                  key: totp-secret
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: app-data
+              mountPath: /home/filebrowser/data
+              subPath: filebrowser-quantum
+            - { name: hdd, mountPath: /srv/media, subPath: media }
+            - { name: hdd, mountPath: /srv/games, subPath: games }
+            - { name: hdd, mountPath: /srv/workspace, subPath: workspace }
+            - { name: hdd, mountPath: /srv/rachel, subPath: rachel }
+            - { name: hdd, mountPath: /srv/pictures, subPath: pictures }
+            - { name: hdd, mountPath: /srv/misc, subPath: misc }
+            - { name: hdd, mountPath: /srv/recipes, subPath: recipes }
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+      volumes:
+        - name: config
+          configMap:
+            name: filebrowser-quantum-config
+        - name: app-data
+          persistentVolumeClaim:
+            claimName: homelab-data-pvc
+        - name: hdd
+          hostPath:
+            path: /hdd
+            type: Directory
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: filebrowser-quantum
+  namespace: homelab
+spec:
+  selector:
+    app: filebrowser-quantum
+  ports:
+    - port: 8189
+      targetPort: 8080
+  type: LoadBalancer
