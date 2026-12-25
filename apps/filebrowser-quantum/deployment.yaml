@@ -44,9 +44,17 @@ data:
           enforcedOtp: false
     frontend:
       name: "Dungeonware Files"
+    integrations:
+      office:
+        # Must be reachable from the user's browser
+        url: "https://office.dungeonware.systems"
+        # Server-to-server address inside the cluster
+        internalUrl: "http://onlyoffice.homelab.svc.cluster.local"
     http:
       port: 8080
       externalUrl: "https://files.dungeonware.systems"
+      # How OnlyOffice reaches FileBrowser to download files and post saves
+      internalUrl: "http://filebrowser-quantum.homelab.svc.cluster.local:8189"
       # Requests arrive via cloudflared / klipper svclb from the pod network;
       # trust their X-Forwarded-For so login rate limiting sees real client IPs
       trustProxyHeaders: true
@@ -72,7 +80,7 @@ spec:
         app: filebrowser-quantum
       annotations:
         # Bump to force a restart after config changes
-        config-version: "2"
+        config-version: "3"
     spec:
       securityContext:
         runAsUser: 1000
@@ -97,6 +105,11 @@ spec:
                 secretKeyRef:
                   name: filebrowser-quantum-secret
                   key: totp-secret
+            - name: FILEBROWSER_ONLYOFFICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: filebrowser-quantum-secret
+                  key: onlyoffice-secret
           ports:
             - containerPort: 8080
           volumeMounts:

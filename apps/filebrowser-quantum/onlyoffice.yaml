@@ -1,0 +1,102 @@
+---
+# OnlyOffice Document Server - in-browser Word/Excel/PowerPoint editing
+# for FileBrowser Quantum. https://hub.docker.com/r/onlyoffice/documentserver
+#
+# - No access to /hdd: FileBrowser hands it signed (JWT) download/callback
+#   URLs and OnlyOffice saves edits back through FileBrowser's API.
+# - Browsers load the editor from https://office.dungeonware.systems
+#   (Cloudflare tunnel -> http://onlyoffice.homelab.svc.cluster.local:80).
+# - All state is scratch (emptyDir); open sessions are lost on restart,
+#   saved documents are not.
+# - Heavy for a Pi 4: ~1.5-2 GB RAM. Scale to 0 to switch it off:
+#   kubectl scale deploy/onlyoffice -n homelab --replicas=0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: onlyoffice
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: onlyoffice
+  template:
+    metadata:
+      labels:
+        app: onlyoffice
+    spec:
+      enableServiceLinks: false
+      # Image runs supervisord + bundled postgres/rabbitmq/redis as root;
+      # it gets no host mounts and no service account token.
+      automountServiceAccountToken: false
+      containers:
+        - name: documentserver
+          image: onlyoffice/documentserver:10.0.0.1
+          env:
+            - name: TZ
+              value: "America/New_York"
+            - name: JWT_ENABLED
+              value: "true"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: filebrowser-quantum-secret
+                  key: onlyoffice-secret
+            # FileBrowser is reached on a cluster-internal IP; OnlyOffice
+            # blocks private IPs for document downloads unless allowed
+            - name: ALLOW_PRIVATE_IP_ADDRESS
+              value: "true"
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - { name: data, mountPath: /var/www/onlyoffice/Data }
+            - { name: lib, mountPath: /var/lib/onlyoffice }
+            - { name: db, mountPath: /var/lib/postgresql }
+            - { name: logs, mountPath: /var/log/onlyoffice }
+          startupProbe:
+            httpGet:
+              path: /healthcheck
+              port: 80
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /healthcheck
+              port: 80
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: 80
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests:
+              memory: "768Mi"
+              cpu: "250m"
+            limits:
+              memory: "2560Mi"
+              cpu: "2000m"
+      volumes:
+        - { name: data, emptyDir: { sizeLimit: 1Gi } }
+        - { name: lib, emptyDir: { sizeLimit: 2Gi } }
+        - { name: db, emptyDir: { sizeLimit: 1Gi } }
+        - { name: logs, emptyDir: { sizeLimit: 512Mi } }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: onlyoffice
+  namespace: homelab
+spec:
+  selector:
+    app: onlyoffice
+  ports:
+    - port: 80
+      targetPort: 80
+  type: ClusterIP
