@@ -43,7 +43,7 @@
           podSelector: app=filebrowser-quantum
           siteMonitor: 'http://filebrowser-quantum.homelab.svc.cluster.local:8189/health'
       - Memos:
-          href: 'http://192.168.1.99:5230'
+          href: 'https://notes.dungeonware.systems'
           description: Notes
           icon: /icons/memos.png
           namespace: homelab
