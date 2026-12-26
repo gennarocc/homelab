@@ -39,3 +39,14 @@
     - YouTube:
         - abbr: YT
           href: https://youtube.com/
+    - Substack:
+        - abbr: SS
+          href: https://substack.com/
+
+- Sorcery:
+    - Play Sorcery Online:
+        - abbr: SO
+          href: https://playsorceryonline.com/
+    - Curiosa:
+        - abbr: CU
+          href: https://curiosa.io/
