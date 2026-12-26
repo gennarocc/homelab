@@ -17,12 +17,21 @@ spec:
         app: homepage
     spec:
       serviceAccountName: homepage
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
       automountServiceAccountToken: true
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       containers:
         - name: homepage
           image: ghcr.io/gethomepage/homepage:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: PUID
               value: "1000"
@@ -51,6 +60,7 @@ spec:
               subPath: homepage/icons
             - name: hdd-data
               mountPath: /hdd
+              readOnly: true
       volumes:
         - name: homelab-configs
           persistentVolumeClaim:
