@@ -30,7 +30,8 @@
           icon: /icons/romm.png
           widget:
             type: romm
-            url: '{{HOMEPAGE_VAR_ROMM_URL}}'
+            url: 'http://romm.homelab.svc.cluster.local:8099'
+            key: '{{HOMEPAGE_VAR_ROMM_TOKEN}}'
             fields: ["platforms", "totalRoms", "saves"]
   - Files and Documents:
       - File Browser:
