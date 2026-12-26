@@ -42,6 +42,14 @@
           app: filebrowser-quantum
           podSelector: app=filebrowser-quantum
           siteMonitor: 'http://filebrowser-quantum.homelab.svc.cluster.local:8189/health'
+      - Memos:
+          href: 'http://192.168.1.99:5230'
+          description: Notes
+          icon: /icons/memos.png
+          namespace: homelab
+          app: memos
+          podSelector: app=memos
+          siteMonitor: 'http://memos.homelab.svc.cluster.local:5230/healthz'
       - qBittorrent:
           href: '{{HOMEPAGE_VAR_QBITTORRENT_URL}}'
           description: Torrent Manager

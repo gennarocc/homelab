@@ -1,0 +1,86 @@
+---
+# Memos - self-hosted notes / microblog
+# https://github.com/usememos/memos (26.11.3)
+#
+# SQLite database + attachments live in homelab-data-pvc/memos.
+# The FIRST account registered becomes the admin. Register it on the LAN
+# before publishing a tunnel route, then disable sign-ups in Settings.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memos
+  namespace: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: memos
+  template:
+    metadata:
+      labels:
+        app: memos
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      enableServiceLinks: false
+      containers:
+        - name: memos
+          image: neosmemo/memos:26.11.3
+          env:
+            - name: TZ
+              value: "America/New_York"
+            - name: MEMOS_PORT
+              value: "5230"
+          ports:
+            - containerPort: 5230
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/memos
+              subPath: memos
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 5230
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 5230
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 5230
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: homelab-data-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memos
+  namespace: homelab
+spec:
+  selector:
+    app: memos
+  ports:
+    - port: 5230
+      targetPort: 5230
+  type: LoadBalancer
